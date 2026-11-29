@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="620" viewBox="0 0 900 620">
+  <rect width="900" height="620" fill="#1b1b1b"/>
+  <rect x="0" y="0" width="900" height="28" fill="#2b2b2b"/>
+  <text x="16" y="19" fill="#eee" font-family="sans-serif" font-size="14">GNOME — painel superior</text>
+  <rect x="0" y="28" width="900" height="592" fill="#303030"/>
+  <text x="24" y="64" fill="#aaaaaa" font-family="sans-serif" font-size="16">Área de trabalho</text>
+  <rect x="556" y="52" width="320" height="220" rx="8" fill="#fff480" stroke="#000000" stroke-opacity="0.25"/>
+  <text x="716" y="170" fill="#1f1f1f" font-family="sans-serif" font-size="20" font-weight="bold" text-anchor="middle">Lousa Digital</text>
+  <text x="716" y="200" fill="#1f1f1f" font-family="sans-serif" font-size="15" text-anchor="middle">Fase 0</text>
+  <path d="M600 52 L556 20" stroke="#ff5252" stroke-width="2" fill="none"/>
+  <text x="620" y="18" fill="#ff8a80" font-family="sans-serif" font-size="14">canto superior direito</text>
+  <rect x="60" y="140" width="260" height="180" rx="6" fill="#3d3d3d" stroke="#666"/>
+  <text x="190" y="242" fill="#ddd" font-family="sans-serif" font-size="16" text-anchor="middle">Janela comum</text>
+  <text x="190" y="268" fill="#aaa" font-family="sans-serif" font-size="13" text-anchor="middle">fica à frente da lousa</text>
+</svg>
