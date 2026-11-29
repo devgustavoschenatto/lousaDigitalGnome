@@ -121,6 +121,11 @@ class LousaIndicator extends PanelMenu.Button {
 
     _montarMenu() {
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Notas'));
+
+        const novaNota = new PopupMenu.PopupMenuItem('Nova nota');
+        novaNota.connect('activate', () => this._extension.novaNota());
+        this.menu.addMenuItem(novaNota);
+
         const editarNotas = new PopupMenu.PopupMenuItem('Editar notas');
         editarNotas.connect('activate', () => this._extension.abrirNotas());
         this.menu.addMenuItem(editarNotas);
@@ -194,6 +199,14 @@ export default class LousaDigitalExtension extends Extension {
         this._ignorarNotasId = null;
         this._notas = {notas: []};
         this._notasAtores = [];
+        this._editandoId = null;
+        this._editorTexto = null;
+        this._editorOriginal = '';
+        this._ultimoCliqueId = null;
+        this._ultimoCliqueTempo = 0;
+        this._arrastandoNota = null;
+        this._notaMotionId = null;
+        this._notaReleaseId = null;
         this._configFile = Gio.File.new_for_path(GLib.build_filenamev([
             GLib.get_user_config_dir(),
             'lousa-digital',
@@ -214,7 +227,10 @@ export default class LousaDigitalExtension extends Extension {
     }
 
     disable() {
+        if (this._editandoId !== null && this._editandoId !== undefined)
+            this._salvarEdicao(false);
         this._destruido = true;
+        this._pararArrasteNota();
         this._pararArraste();
 
         if (this._recarregarId !== null && this._recarregarId !== undefined) {
@@ -469,6 +485,10 @@ export default class LousaDigitalExtension extends Extension {
         if (this._ator === null || this._ator === undefined)
             return;
 
+        this._editandoId = null;
+        this._editorTexto = null;
+        this._editorOriginal = '';
+
         for (const ator of this._notasAtores)
             ator.destroy();
         this._notasAtores = [];
@@ -477,11 +497,14 @@ export default class LousaDigitalExtension extends Extension {
             const rotulo = new St.Label({
                 style_class: 'nota-texto',
                 text: '',
+                can_focus: true,
                 x_expand: true,
                 y_expand: true,
             });
             rotulo.clutter_text.line_wrap = true;
             rotulo.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            rotulo.clutter_text.editable = false;
+            rotulo.clutter_text.can_focus = true;
 
             try {
                 rotulo.clutter_text.set_markup(markdownParaMarkup(nota.markdown));
@@ -489,16 +512,244 @@ export default class LousaDigitalExtension extends Extension {
                 rotulo.clutter_text.set_text(nota.markdown);
             }
 
+            rotulo.clutter_text.connect('key-press-event', (_texto, event) =>
+                this._aoTeclarNota(event));
+            rotulo.clutter_text.connect('key-focus-out', () =>
+                this._salvarEdicao(false));
+
+            const alca = new St.Label({
+                text: '≡',
+                style_class: 'nota-alca',
+                reactive: true,
+                can_focus: false,
+                x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            alca.connect('button-press-event', (_alca, event) =>
+                this._iniciarArrasteNota(nota, event));
+
+            const salvar = new St.Button({
+                label: '✓',
+                style_class: 'nota-botao',
+                visible: false,
+            });
+            salvar.connect('clicked', () => this._salvarEdicao(false));
+
+            const excluir = new St.Button({
+                label: '×',
+                style_class: 'nota-botao',
+            });
+            excluir.connect('button-press-event', (_botao, event) => {
+                if (event.get_button() !== 1)
+                    return Clutter.EVENT_PROPAGATE;
+                this._excluirNota(nota.id);
+                return Clutter.EVENT_STOP;
+            });
+            excluir.connect('clicked', () => this._excluirNota(nota.id));
+
+            const cabecalho = new St.BoxLayout({
+                style_class: 'nota-cabecalho',
+                x_expand: true,
+            });
+            cabecalho.add_child(alca);
+            cabecalho.add_child(salvar);
+            cabecalho.add_child(excluir);
+
+            const conteudo = new St.BoxLayout({
+                vertical: true,
+                x_expand: true,
+                y_expand: true,
+            });
+            conteudo.add_child(cabecalho);
+            conteudo.add_child(rotulo);
+
             const caixa = new St.Bin({
                 style_class: 'nota-caixa',
-                child: rotulo,
+                child: conteudo,
+                reactive: true,
             });
+            caixa._nota = nota;
+            caixa._rotulo = rotulo;
+            caixa._salvar = salvar;
             caixa.set_size(nota.largura, nota.altura);
             caixa.set_position(nota.x, nota.y);
+            caixa.connect('button-press-event', (_caixa, event) =>
+                this._aoPressionarNota(nota, event));
 
             this._ator.add_child(caixa);
             this._notasAtores.push(caixa);
         }
+    }
+
+    _aoPressionarNota(nota, event) {
+        if (event.get_button() !== 1)
+            return Clutter.EVENT_PROPAGATE;
+        if (this._editandoId !== null && this._editandoId !== nota.id)
+            this._salvarEdicao(false);
+
+        const agora = GLib.get_monotonic_time();
+        if (this._ultimoCliqueId === nota.id &&
+            agora - this._ultimoCliqueTempo < 400000) {
+            this._ultimoCliqueId = null;
+            this._iniciarEdicao(nota);
+            return Clutter.EVENT_STOP;
+        }
+
+        this._ultimoCliqueId = nota.id;
+        this._ultimoCliqueTempo = agora;
+        return Clutter.EVENT_STOP;
+    }
+
+    _iniciarEdicao(nota) {
+        const caixa = this._notasAtores.find(ator => ator._nota?.id === nota.id);
+        if (caixa === undefined)
+            return;
+
+        this._editandoId = nota.id;
+        this._editorOriginal = nota.markdown;
+        this._editorTexto = caixa._rotulo.clutter_text;
+        caixa._rotulo.style_class = 'nota-texto nota-editando';
+        caixa._rotulo.clutter_text.set_text(nota.markdown);
+        caixa._rotulo.clutter_text.editable = true;
+        caixa._rotulo.clutter_text.set_font_name('Monospace 11');
+        caixa._salvar.visible = true;
+        caixa._rotulo.clutter_text.grab_key_focus();
+    }
+
+    _aoTeclarNota(event) {
+        if (this._editandoId === null || this._editandoId === undefined)
+            return Clutter.EVENT_PROPAGATE;
+
+        const simbolo = event.get_key_symbol();
+        if (simbolo === Clutter.KEY_Escape) {
+            this._salvarEdicao(true);
+            return Clutter.EVENT_STOP;
+        }
+
+        if (simbolo === Clutter.KEY_Return &&
+            (event.get_state() & Clutter.ModifierType.CONTROL_MASK) !== 0) {
+            this._salvarEdicao(false);
+            return Clutter.EVENT_STOP;
+        }
+
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    _salvarEdicao(cancelar = false) {
+        const id = this._editandoId;
+        if (id === null || id === undefined)
+            return;
+
+        const texto = cancelar
+            ? this._editorOriginal
+            : this._editorTexto?.get_text();
+
+        this._editandoId = null;
+        this._editorTexto = null;
+        this._editorOriginal = '';
+
+        const nota = this._notas.notas.find(item => item.id === id);
+        if (nota !== undefined && texto !== null && texto !== undefined)
+            nota.markdown = String(texto).slice(0, MAX_TEXTO_NOTA);
+
+        this._renderizarNotas();
+        this._salvarNotas();
+    }
+
+    novaNota() {
+        const quantas = this._notas.notas.length;
+        if (quantas >= MAX_NOTAS)
+            return;
+
+        const nota = {
+            id: `nota-${GLib.get_monotonic_time()}`,
+            x: 16 + (quantas % 3) * 24,
+            y: 16 + (quantas % 3) * 24,
+            largura: 260,
+            altura: 150,
+            markdown: '# Nova nota\n\nEscreva em Markdown.',
+        };
+        this._notas.notas.push(nota);
+        this._renderizarNotas();
+        this._salvarNotas();
+        this._iniciarEdicao(nota);
+    }
+
+    _excluirNota(id) {
+        if (this._editandoId === id) {
+            this._editandoId = null;
+            this._editorTexto = null;
+            this._editorOriginal = '';
+        }
+        if (!this._notas.notas.some(nota => nota.id === id))
+            return;
+
+        this._notas.notas = this._notas.notas.filter(nota => nota.id !== id);
+        this._renderizarNotas();
+        this._salvarNotas();
+    }
+
+    _iniciarArrasteNota(nota, event) {
+        if (event.get_button() !== 1)
+            return Clutter.EVENT_PROPAGATE;
+        if (this._editandoId !== null && this._editandoId !== undefined)
+            this._salvarEdicao(false);
+
+        const [pontoX, pontoY] = global.get_pointer();
+        const [atorX, atorY] = this._ator.get_position();
+        this._arrastandoNota = {
+            nota,
+            deltaX: pontoX - atorX - nota.x,
+            deltaY: pontoY - atorY - nota.y,
+        };
+        this._notaMotionId = global.stage.connect('motion-event',
+            (_stage, motion) => this._moverNota(motion));
+        this._notaReleaseId = global.stage.connect('button-release-event',
+            (_stage, release) => this._soltarNota(release));
+        return Clutter.EVENT_STOP;
+    }
+
+    _moverNota() {
+        if (this._arrastandoNota === null || this._arrastandoNota === undefined)
+            return Clutter.EVENT_PROPAGATE;
+
+        const arraste = this._arrastandoNota;
+        const [pontoX, pontoY] = global.get_pointer();
+        const [atorX, atorY] = this._ator.get_position();
+        const x = Math.max(0, Math.min(
+            Math.round(pontoX - atorX - arraste.deltaX),
+            Math.max(0, this._state.largura - arraste.nota.largura)));
+        const y = Math.max(0, Math.min(
+            Math.round(pontoY - atorY - arraste.deltaY),
+            Math.max(0, this._state.altura - arraste.nota.altura)));
+
+        arraste.nota.x = x;
+        arraste.nota.y = y;
+
+        const caixa = this._notasAtores.find(
+            ator => ator._nota?.id === arraste.nota.id);
+        caixa?.set_position(x, y);
+        return Clutter.EVENT_STOP;
+    }
+
+    _soltarNota() {
+        if (this._arrastandoNota === null || this._arrastandoNota === undefined)
+            return Clutter.EVENT_PROPAGATE;
+        this._pararArrasteNota();
+        this._salvarNotas();
+        return Clutter.EVENT_STOP;
+    }
+
+    _pararArrasteNota() {
+        if (this._notaMotionId !== null && this._notaMotionId !== undefined) {
+            global.stage.disconnect(this._notaMotionId);
+            this._notaMotionId = null;
+        }
+        if (this._notaReleaseId !== null && this._notaReleaseId !== undefined) {
+            global.stage.disconnect(this._notaReleaseId);
+            this._notaReleaseId = null;
+        }
+        this._arrastandoNota = null;
     }
 
     _salvarNotas() {

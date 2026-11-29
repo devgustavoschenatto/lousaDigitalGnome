@@ -3,8 +3,8 @@
 Protótipo de uma lousa digital persistente para o desktop GNOME.  
 Nesta fase, o foco é validar integração, aparência e controles básicos.
 
-**Estado atual:** lousa visual pronta, com notas Markdown.  
-**Extensão:** `lousa-digital@local`, versão 3.
+**Estado atual:** notas editáveis na própria lousa.  
+**Extensão:** `lousa-digital@local`, versão 4.
 
 ## Sistema alvo
 
@@ -29,6 +29,9 @@ Nesta fase, o foco é validar integração, aparência e controles básicos.
 - Permite fixar a posição.
 - Restaura a lousa ao canto superior direito.
 - Mostra várias notas soltas, posicionadas livremente.
+- Edita cada nota na própria lousa, com Markdown puro.
+- Arrasta cada nota pela alça no topo.
+- Cria e exclui notas pelo applet e pela barra da nota.
 - Renderiza Markdown simples: títulos, listas, negrito, itálico e código.
 - Recarrega as notas automaticamente ao salvar o arquivo.
 - Salva cor, tamanho, posição e estado em JSON.
@@ -90,10 +93,26 @@ Veja `docs/notas.exemplo.json` para um exemplo com duas notas.
 - O arquivo é criado na primeira execução, se não existir.
 - Limites: 40 notas e 20.000 caracteres por nota.
 
+### Editar e organizar na lousa
+
+Mostre a área de trabalho com `Super+D`.
+
+- **Duplo clique** na nota: abre o texto Markdown para edição.
+- **Escreva Markdown** diretamente: `#`, `**`, `*`, `-` e `` ` ``.
+- **Ctrl+Enter** ou `✓`: salva e renderiza.
+- **Esc**: cancela a edição.
+- **Alça `≡` no topo**: arrasta a nota dentro da lousa.
+- **`×` no topo**: exclui a nota.
+- Perder o foco também salva a nota.
+
+A edição inline mostra o Markdown cru.  
+A renderização volta ao sair do modo de edição.
+
 ## Menu do applet
 
 Clique em `Lousa` no painel.
 
+- `Nova nota`: cria uma nota já em edição.
 - `Editar notas`: abre `notas.json` no app padrão.
 - `Amarelo`, `Verde`, `Azul`, `Rosa`: cores rápidas.
 - `Escolher cor...`: abre o seletor GTK.
@@ -177,7 +196,10 @@ Sem erros `JS ERROR` relacionados à lousa.
 - A lousa é um ator `St.Widget` com `Clutter.FixedLayout`.
 - Fica em `global.window_group`, índice 1.
 - Assim fica acima do papel de parede e abaixo das janelas.
-- Cada nota é um `St.Bin` filho, posicionado em relação à lousa.
+- Cada nota é um `St.Bin` com cabeçalho e texto, filho da lousa.
+- O cabeçalho tem alça de arraste, salvar e excluir.
+- Edição inline troca Markdown renderizado por `ClutterText` editável.
+- Duplo clique é detectado por tempo, sem API de clique do Clutter.
 - Markdown é convertido para Pango markup sem HTML.
 - `config.json` e `notas.json` usam `Gio.FileMonitor`.
 - Recargas são agrupadas com debounce de 120 ms.
@@ -188,23 +210,22 @@ Sem erros `JS ERROR` relacionados à lousa.
 
 ## Limitações atuais
 
-- A edição é feita diretamente no JSON.
-- Não há editor GTK4 ainda.
+- Markdown é um subconjunto simples.
+- Não há toolbar de formatação; os marcadores são digitados.
+- Não há redimensionamento de notas pela lousa.
 - Não há múltiplos monitores.
 - A posição da lousa é em pixels absolutos.
-- Markdown é um subconjunto simples.
-- Não há atalhos próprios.
-- Não há arraste individual de cada nota.
+- Não há exportação.
 
 ## Próximas fases
 
-1. Editor GTK4/Libadwaita para as notas.
-2. Arraste e redimensionamento de notas individuais.
+1. Redimensionamento de notas.
+2. Toolbar de formatação opcional.
 3. Suporte a múltiplos monitores.
-4. Atalhos e exportação.
+4. Exportação e atalhos globais.
 
 ## Escopo
 
-- Nenhuma dependência do sistema foi instalada.
-- Nenhuma configuração do sistema foi alterada.
+- Nenhuma dependência de runtime foi instalada no projeto.
+- O GitHub CLI foi instalado apenas para publicar o repositório.
 - Apenas arquivos do projeto e configuração do usuário foram criados.
