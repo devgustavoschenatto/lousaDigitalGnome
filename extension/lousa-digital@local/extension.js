@@ -30,6 +30,7 @@ const PADRAO = {
     x: null,
     y: null,
     fixo: false,
+    transparente: false,
 };
 
 const MAX_NOTAS = 40;
@@ -56,6 +57,19 @@ function escaparMarkup(texto) {
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;');
+}
+
+function corClara(hex) {
+    const partes = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+    if (!partes)
+        return '#fff3b0';
+
+    const canais = partes.slice(1).map(canal => {
+        const valor = parseInt(canal, 16);
+        return Math.round(valor + (255 - valor) * 0.62);
+    });
+
+    return `#${canais.map(canal => canal.toString(16).padStart(2, '0')).join('')}`;
 }
 
 function markdownInline(texto) {
@@ -142,6 +156,15 @@ class LousaIndicator extends PanelMenu.Button {
         escolherCor.connect('activate', () => this._extension.abrirSeletorCor());
         this.menu.addMenuItem(escolherCor);
 
+        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Aparência'));
+
+        this._transparenteItem = new PopupMenu.PopupSwitchMenuItem(
+            'Lousa transparente', PADRAO.transparente);
+        this._transparenteToggledId = this._transparenteItem.connect(
+            'toggled',
+            (_item, state) => this._extension.definirTransparente(state));
+        this.menu.addMenuItem(this._transparenteItem);
+
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Tamanho'));
         for (const tamanho of TAMANHOS) {
             const item = new PopupMenu.PopupMenuItem(tamanho.nome);
@@ -180,6 +203,14 @@ class LousaIndicator extends PanelMenu.Button {
             GObject.signal_handler_block(this._fixoItem, this._fixoToggledId);
             this._fixoItem.state = state.fixo;
             GObject.signal_handler_unblock(this._fixoItem, this._fixoToggledId);
+        }
+
+        if (this._transparenteToggledId !== undefined) {
+            GObject.signal_handler_block(
+                this._transparenteItem, this._transparenteToggledId);
+            this._transparenteItem.state = state.transparente === true;
+            GObject.signal_handler_unblock(
+                this._transparenteItem, this._transparenteToggledId);
         }
     }
 });
@@ -617,6 +648,8 @@ export default class LousaDigitalExtension extends Extension {
             this._ator.add_child(caixa);
             this._notasAtores.push(caixa);
         }
+
+        this._aplicarEstiloNotas();
     }
 
     _aoPressionarNota(nota, event) {
@@ -991,6 +1024,7 @@ export default class LousaDigitalExtension extends Extension {
             x,
             y,
             fixo: dados.fixo === true,
+            transparente: dados.transparente === true,
         };
     }
 
@@ -1000,9 +1034,32 @@ export default class LousaDigitalExtension extends Extension {
         return Math.max(minimo, Math.min(maximo, Math.round(valor)));
     }
 
+    _aplicarFundo() {
+        if (this._state === null || this._ator === null)
+            return;
+
+        this._ator.set_style(this._state.transparente
+            ? 'background-color: transparent;'
+            : `background-color: ${this._state.cor};`);
+        this._ator.reactive = !this._state.transparente;
+        this._aplicarEstiloNotas();
+    }
+
+    _aplicarEstiloNotas() {
+        if (this._state === null)
+            return;
+
+        const estilo = this._state.transparente
+            ? `background-color: ${corClara(this._state.cor)};`
+            : '';
+
+        for (const caixa of this._notasAtores)
+            caixa.set_style(estilo);
+    }
+
     _aplicarState(state, salvar) {
         this._state = state;
-        this._ator.set_style(`background-color: ${state.cor};`);
+        this._aplicarFundo();
         this._ator.set_size(state.largura, state.altura);
         this._reposicionar();
         this._manterNoFundo();
@@ -1178,7 +1235,7 @@ export default class LousaDigitalExtension extends Extension {
             return;
 
         this._state.cor = cor;
-        this._ator.set_style(`background-color: ${cor};`);
+        this._aplicarFundo();
         this._salvarConfig();
         this._indicador?.sincronizar(this._state);
     }
@@ -1201,6 +1258,18 @@ export default class LousaDigitalExtension extends Extension {
             return;
 
         this._state.fixo = fixo === true;
+        this._salvarConfig();
+        this._indicador?.sincronizar(this._state);
+    }
+
+    definirTransparente(transparente) {
+        if (this._state === null)
+            return;
+        if (this._editandoId !== null && this._editandoId !== undefined)
+            this._salvarEdicao(false);
+
+        this._state.transparente = transparente === true;
+        this._aplicarFundo();
         this._salvarConfig();
         this._indicador?.sincronizar(this._state);
     }

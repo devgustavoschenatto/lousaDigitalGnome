@@ -3,8 +3,8 @@
 Protótipo de uma lousa digital persistente para o desktop GNOME.  
 Nesta fase, o foco é validar integração, aparência e controles básicos.
 
-**Estado atual:** notas editáveis e redimensionáveis na lousa.  
-**Extensão:** `lousa-digital@local`, versão 10.
+**Estado atual:** notas editáveis e redimensionáveis, com modo transparente.  
+**Extensão:** `lousa-digital@local`, versão 11.
 
 ## Sistema alvo
 
@@ -34,6 +34,7 @@ Nesta fase, o foco é validar integração, aparência e controles básicos.
 - Redimensiona cada nota pelo canto inferior direito.
 - Cria e exclui notas pelo applet e pela barra da nota.
 - Renderiza Markdown simples: títulos, listas, negrito, itálico e código.
+- Esconde a lousa no modo transparente, deixando só as notas coloridas.
 - Recarrega as notas automaticamente ao salvar o arquivo.
 - Salva cor, tamanho, posição e estado em JSON.
 
@@ -52,11 +53,13 @@ Exemplo:
   "altura": 360,
   "x": null,
   "y": null,
-  "fixo": false
+  "fixo": false,
+  "transparente": false
 }
 ```
 
-`x` e `y` nulos significam canto superior direito.
+`x` e `y` nulos significam canto superior direito.  
+`transparente: true` esconde a lousa e mantém só as notas.
 
 ### Notas
 
@@ -112,6 +115,17 @@ A edição inline mostra o Markdown cru em um `St.Entry` multilinha.
 `Enter` insere `\n` explicitamente, sem depender de `Alt+Enter`.  
 `Ctrl+Enter` ou `✓` salva.
 
+### Modo transparente
+
+Ative `Lousa transparente` no menu do applet.
+
+- O fundo da lousa desaparece.
+- As notas ficam com um tom claro da cor escolhida.
+- Cliques no fundo passam para a área de trabalho.
+- As notas continuam editáveis, arrastáveis e redimensionáveis.
+
+A cor das notas acompanha a cor escolhida no applet.
+
 ## Menu do applet
 
 Clique em `Lousa` no painel.
@@ -120,6 +134,7 @@ Clique em `Lousa` no painel.
 - `Editar notas`: abre `notas.json` no app padrão.
 - `Amarelo`, `Verde`, `Azul`, `Rosa`: cores rápidas.
 - `Escolher cor...`: abre o seletor GTK.
+- `Lousa transparente`: esconde a lousa e deixa só as notas.
 - `Pequeno`, `Médio`, `Grande`: tamanhos predefinidos.
 - `Fixar posição`: bloqueia o arraste.
 - `Restaurar canto superior`: volta à posição padrão.
@@ -210,6 +225,9 @@ Sem erros `JS ERROR` relacionados à lousa.
 - Duplo clique é detectado por tempo, sem API de clique do Clutter.
 - Markdown é convertido para Pango markup sem HTML.
 - Quebra de linha usa `line_wrap` com `ellipsize: NONE`.
+- No modo transparente, o ator da lousa fica `reactive: false`.
+- As notas usam um tom claro da cor escolhida, calculado em `corClara()`.
+- A cor das notas é aplicada por estilo inline em cada `St.Widget`.
 - `config.json` e `notas.json` usam `Gio.FileMonitor`.
 - Recargas são agrupadas com debounce de 120 ms.
 - Gravações próprias são ignoradas por 800 ms.
