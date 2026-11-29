@@ -1,7 +1,7 @@
 {
   "uuid": "lousa-digital@local",
   "name": "Lousa Digital",
-  "description": "Notas editáveis na lousa, arraste por alça e ajustes visuais.",
-  "version": 4,
+  "description": "Notas editáveis, arraste por alça e redimensionamento.",
+  "version": 10,
   "shell-version": ["48"]
 }

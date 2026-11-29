@@ -202,11 +202,15 @@ export default class LousaDigitalExtension extends Extension {
         this._editandoId = null;
         this._editorTexto = null;
         this._editorOriginal = '';
+        this._editorKeyId = null;
         this._ultimoCliqueId = null;
         this._ultimoCliqueTempo = 0;
         this._arrastandoNota = null;
         this._notaMotionId = null;
         this._notaReleaseId = null;
+        this._redimensionando = null;
+        this._redimMotionId = null;
+        this._redimReleaseId = null;
         this._configFile = Gio.File.new_for_path(GLib.build_filenamev([
             GLib.get_user_config_dir(),
             'lousa-digital',
@@ -230,6 +234,7 @@ export default class LousaDigitalExtension extends Extension {
         if (this._editandoId !== null && this._editandoId !== undefined)
             this._salvarEdicao(false);
         this._destruido = true;
+        this._pararRedimensionar();
         this._pararArrasteNota();
         this._pararArraste();
 
@@ -501,10 +506,11 @@ export default class LousaDigitalExtension extends Extension {
                 x_expand: true,
                 y_expand: true,
             });
-            rotulo.clutter_text.line_wrap = true;
-            rotulo.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-            rotulo.clutter_text.editable = false;
-            rotulo.clutter_text.can_focus = true;
+            rotulo.clutter_text.set({
+                ellipsize: Pango.EllipsizeMode.NONE,
+                line_wrap: true,
+                line_wrap_mode: Pango.WrapMode.WORD_CHAR,
+            });
 
             try {
                 rotulo.clutter_text.set_markup(markdownParaMarkup(nota.markdown));
@@ -512,10 +518,8 @@ export default class LousaDigitalExtension extends Extension {
                 rotulo.clutter_text.set_text(nota.markdown);
             }
 
-            rotulo.clutter_text.connect('key-press-event', (_texto, event) =>
-                this._aoTeclarNota(event));
-            rotulo.clutter_text.connect('key-focus-out', () =>
-                this._salvarEdicao(false));
+            rotulo.clutter_text.connect('button-press-event', (_texto, event) =>
+                this._aoPressionarNota(nota, event));
 
             const alca = new St.Label({
                 text: '≡',
@@ -528,12 +532,28 @@ export default class LousaDigitalExtension extends Extension {
             alca.connect('button-press-event', (_alca, event) =>
                 this._iniciarArrasteNota(nota, event));
 
+            const editar = new St.Button({
+                label: '✎',
+                style_class: 'nota-botao',
+            });
+            editar.connect('button-press-event', (_botao, event) => {
+                if (event.get_button() !== 1)
+                    return Clutter.EVENT_PROPAGATE;
+                this._iniciarEdicao(nota);
+                return Clutter.EVENT_STOP;
+            });
+
             const salvar = new St.Button({
                 label: '✓',
                 style_class: 'nota-botao',
                 visible: false,
             });
-            salvar.connect('clicked', () => this._salvarEdicao(false));
+            salvar.connect('button-press-event', (_botao, event) => {
+                if (event.get_button() !== 1)
+                    return Clutter.EVENT_PROPAGATE;
+                this._salvarEdicao(false);
+                return Clutter.EVENT_STOP;
+            });
 
             const excluir = new St.Button({
                 label: '×',
@@ -545,13 +565,13 @@ export default class LousaDigitalExtension extends Extension {
                 this._excluirNota(nota.id);
                 return Clutter.EVENT_STOP;
             });
-            excluir.connect('clicked', () => this._excluirNota(nota.id));
 
             const cabecalho = new St.BoxLayout({
                 style_class: 'nota-cabecalho',
                 x_expand: true,
             });
             cabecalho.add_child(alca);
+            cabecalho.add_child(editar);
             cabecalho.add_child(salvar);
             cabecalho.add_child(excluir);
 
@@ -562,19 +582,37 @@ export default class LousaDigitalExtension extends Extension {
             });
             conteudo.add_child(cabecalho);
             conteudo.add_child(rotulo);
+            conteudo.set_size(nota.largura, nota.altura);
 
-            const caixa = new St.Bin({
+            const caixa = new St.Widget({
                 style_class: 'nota-caixa',
-                child: conteudo,
+                layout_manager: new Clutter.FixedLayout(),
                 reactive: true,
             });
             caixa._nota = nota;
             caixa._rotulo = rotulo;
             caixa._salvar = salvar;
+            caixa._conteudo = conteudo;
+
+            const alcaRedimensionar = new St.Label({
+                text: '◢',
+                style_class: 'nota-redimensionar',
+                reactive: true,
+                can_focus: false,
+            });
+            alcaRedimensionar.connect('button-press-event', (_alca, event) =>
+                this._iniciarRedimensionar(nota, event));
+            caixa._alcaRedimensionar = alcaRedimensionar;
+
+            caixa.add_child(conteudo);
+            caixa.add_child(alcaRedimensionar);
+            alcaRedimensionar.set_position(nota.largura - 18, nota.altura - 18);
             caixa.set_size(nota.largura, nota.altura);
             caixa.set_position(nota.x, nota.y);
             caixa.connect('button-press-event', (_caixa, event) =>
-                this._aoPressionarNota(nota, event));
+                event.get_button() === 1
+                    ? Clutter.EVENT_STOP
+                    : Clutter.EVENT_PROPAGATE);
 
             this._ator.add_child(caixa);
             this._notasAtores.push(caixa);
@@ -583,6 +621,8 @@ export default class LousaDigitalExtension extends Extension {
 
     _aoPressionarNota(nota, event) {
         if (event.get_button() !== 1)
+            return Clutter.EVENT_PROPAGATE;
+        if (this._editandoId === nota.id)
             return Clutter.EVENT_PROPAGATE;
         if (this._editandoId !== null && this._editandoId !== nota.id)
             this._salvarEdicao(false);
@@ -601,19 +641,48 @@ export default class LousaDigitalExtension extends Extension {
     }
 
     _iniciarEdicao(nota) {
+        if (this._editandoId === nota.id)
+            return;
+        if (this._editandoId !== null && this._editandoId !== undefined)
+            this._salvarEdicao(false);
+
         const caixa = this._notasAtores.find(ator => ator._nota?.id === nota.id);
         if (caixa === undefined)
             return;
 
+        const entrada = new St.Entry({
+            text: nota.markdown,
+            style_class: 'nota-entrada',
+            can_focus: true,
+            x_expand: true,
+            y_expand: true,
+        });
+        entrada.clutter_text.set({
+            ellipsize: Pango.EllipsizeMode.NONE,
+            line_wrap: true,
+            line_wrap_mode: Pango.WrapMode.WORD_CHAR,
+            single_line_mode: false,
+        });
+        entrada.clutter_text.set_font_name('Monospace 11');
+        entrada.set_size(nota.largura, Math.max(40, nota.altura - 24));
+
+        this._editorKeyId = entrada.clutter_text.connect(
+            'key-press-event', (_texto, event) => this._aoTeclarNota(event));
+
+        caixa._conteudo.remove_child(caixa._rotulo);
+        caixa._conteudo.add_child(entrada);
+        caixa._salvar.visible = true;
+
+        this._ultimoCliqueId = null;
         this._editandoId = nota.id;
         this._editorOriginal = nota.markdown;
-        this._editorTexto = caixa._rotulo.clutter_text;
-        caixa._rotulo.style_class = 'nota-texto nota-editando';
-        caixa._rotulo.clutter_text.set_text(nota.markdown);
-        caixa._rotulo.clutter_text.editable = true;
-        caixa._rotulo.clutter_text.set_font_name('Monospace 11');
-        caixa._salvar.visible = true;
-        caixa._rotulo.clutter_text.grab_key_focus();
+        this._editorTexto = entrada.clutter_text;
+
+        GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            if (!this._destruido && this._editorTexto === entrada.clutter_text)
+                entrada.grab_key_focus();
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     _aoTeclarNota(event) {
@@ -626,9 +695,18 @@ export default class LousaDigitalExtension extends Extension {
             return Clutter.EVENT_STOP;
         }
 
-        if (simbolo === Clutter.KEY_Return &&
-            (event.get_state() & Clutter.ModifierType.CONTROL_MASK) !== 0) {
-            this._salvarEdicao(false);
+        if (simbolo === Clutter.KEY_Return || simbolo === Clutter.KEY_KP_Enter) {
+            if ((event.get_state() & Clutter.ModifierType.CONTROL_MASK) !== 0) {
+                this._salvarEdicao(false);
+                return Clutter.EVENT_STOP;
+            }
+
+            const texto = this._editorTexto;
+            if (texto !== null && texto !== undefined) {
+                const posicao = texto.get_cursor_position();
+                texto.insert_text('\n', posicao);
+                texto.set_cursor_position(posicao + 1);
+            }
             return Clutter.EVENT_STOP;
         }
 
@@ -644,6 +722,12 @@ export default class LousaDigitalExtension extends Extension {
             ? this._editorOriginal
             : this._editorTexto?.get_text();
 
+        if (this._editorKeyId !== null && this._editorKeyId !== undefined &&
+            this._editorTexto !== null && this._editorTexto !== undefined) {
+            this._editorTexto.disconnect(this._editorKeyId);
+        }
+
+        this._editorKeyId = null;
         this._editandoId = null;
         this._editorTexto = null;
         this._editorOriginal = '';
@@ -750,6 +834,75 @@ export default class LousaDigitalExtension extends Extension {
             this._notaReleaseId = null;
         }
         this._arrastandoNota = null;
+    }
+
+    _iniciarRedimensionar(nota, event) {
+        if (event.get_button() !== 1)
+            return Clutter.EVENT_PROPAGATE;
+        if (this._editandoId !== null && this._editandoId !== undefined)
+            this._salvarEdicao(false);
+
+        const [pontoX, pontoY] = global.get_pointer();
+        this._redimensionando = {
+            nota,
+            inicioX: pontoX,
+            inicioY: pontoY,
+            largura: nota.largura,
+            altura: nota.altura,
+        };
+        this._redimMotionId = global.stage.connect('motion-event',
+            (_stage, motion) => this._moverRedimensionar(motion));
+        this._redimReleaseId = global.stage.connect('button-release-event',
+            (_stage, release) => this._soltarRedimensionar(release));
+        return Clutter.EVENT_STOP;
+    }
+
+    _moverRedimensionar() {
+        if (this._redimensionando === null || this._redimensionando === undefined)
+            return Clutter.EVENT_PROPAGATE;
+        if (this._state === null)
+            return Clutter.EVENT_PROPAGATE;
+
+        const redim = this._redimensionando;
+        const [pontoX, pontoY] = global.get_pointer();
+        const largura = Math.max(120, Math.min(
+            Math.round(redim.largura + pontoX - redim.inicioX),
+            Math.max(120, this._state.largura - redim.nota.x)));
+        const altura = Math.max(80, Math.min(
+            Math.round(redim.altura + pontoY - redim.inicioY),
+            Math.max(80, this._state.altura - redim.nota.y)));
+
+        redim.nota.largura = largura;
+        redim.nota.altura = altura;
+
+        const caixa = this._notasAtores.find(
+            ator => ator._nota?.id === redim.nota.id);
+        if (caixa !== undefined) {
+            caixa.set_size(largura, altura);
+            caixa._conteudo.set_size(largura, altura);
+            caixa._alcaRedimensionar.set_position(largura - 18, altura - 18);
+        }
+        return Clutter.EVENT_STOP;
+    }
+
+    _soltarRedimensionar() {
+        if (this._redimensionando === null || this._redimensionando === undefined)
+            return Clutter.EVENT_PROPAGATE;
+        this._pararRedimensionar();
+        this._salvarNotas();
+        return Clutter.EVENT_STOP;
+    }
+
+    _pararRedimensionar() {
+        if (this._redimMotionId !== null && this._redimMotionId !== undefined) {
+            global.stage.disconnect(this._redimMotionId);
+            this._redimMotionId = null;
+        }
+        if (this._redimReleaseId !== null && this._redimReleaseId !== undefined) {
+            global.stage.disconnect(this._redimReleaseId);
+            this._redimReleaseId = null;
+        }
+        this._redimensionando = null;
     }
 
     _salvarNotas() {

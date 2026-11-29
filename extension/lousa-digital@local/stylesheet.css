@@ -38,8 +38,16 @@
   padding: 7px;
 }
 
-.nota-editando {
+.nota-redimensionar {
+  color: #333333;
+  font-size: 9pt;
+}
+
+.nota-entrada {
   color: #111111;
-  background-color: rgba(255, 255, 255, 0.55);
-  font-family: monospace;
+  background-color: rgba(255, 255, 255, 0.6);
+  border: none;
+  border-radius: 0;
+  padding: 6px;
+  font-size: 11pt;
 }

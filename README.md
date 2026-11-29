@@ -3,8 +3,8 @@
 Protótipo de uma lousa digital persistente para o desktop GNOME.  
 Nesta fase, o foco é validar integração, aparência e controles básicos.
 
-**Estado atual:** notas editáveis na própria lousa.  
-**Extensão:** `lousa-digital@local`, versão 4.
+**Estado atual:** notas editáveis e redimensionáveis na lousa.  
+**Extensão:** `lousa-digital@local`, versão 10.
 
 ## Sistema alvo
 
@@ -31,6 +31,7 @@ Nesta fase, o foco é validar integração, aparência e controles básicos.
 - Mostra várias notas soltas, posicionadas livremente.
 - Edita cada nota na própria lousa, com Markdown puro.
 - Arrasta cada nota pela alça no topo.
+- Redimensiona cada nota pelo canto inferior direito.
 - Cria e exclui notas pelo applet e pela barra da nota.
 - Renderiza Markdown simples: títulos, listas, negrito, itálico e código.
 - Recarrega as notas automaticamente ao salvar o arquivo.
@@ -97,16 +98,19 @@ Veja `docs/notas.exemplo.json` para um exemplo com duas notas.
 
 Mostre a área de trabalho com `Super+D`.
 
-- **Duplo clique** na nota: abre o texto Markdown para edição.
+- **Botão `✎` no topo**: abre o texto Markdown para edição.
+- **Duplo clique no texto** também abre a edição.
 - **Escreva Markdown** diretamente: `#`, `**`, `*`, `-` e `` ` ``.
 - **Ctrl+Enter** ou `✓`: salva e renderiza.
 - **Esc**: cancela a edição.
 - **Alça `≡` no topo**: arrasta a nota dentro da lousa.
+- **Canto `◢`**: redimensiona a nota.
 - **`×` no topo**: exclui a nota.
-- Perder o foco também salva a nota.
 
-A edição inline mostra o Markdown cru.  
-A renderização volta ao sair do modo de edição.
+A edição inline mostra o Markdown cru em um `St.Entry` multilinha.  
+`single_line_mode: false` permite várias linhas.  
+`Enter` insere `\n` explicitamente, sem depender de `Alt+Enter`.  
+`Ctrl+Enter` ou `✓` salva.
 
 ## Menu do applet
 
@@ -196,11 +200,16 @@ Sem erros `JS ERROR` relacionados à lousa.
 - A lousa é um ator `St.Widget` com `Clutter.FixedLayout`.
 - Fica em `global.window_group`, índice 1.
 - Assim fica acima do papel de parede e abaixo das janelas.
-- Cada nota é um `St.Bin` com cabeçalho e texto, filho da lousa.
-- O cabeçalho tem alça de arraste, salvar e excluir.
-- Edição inline troca Markdown renderizado por `ClutterText` editável.
+- Cada nota é um `St.Widget` com layout fixo, filho da lousa.
+- O cabeçalho tem alça de arraste, editar, salvar e excluir.
+- O canto inferior direito redimensiona a nota.
+- Edição inline troca o rótulo por um `St.Entry` focável.
+- `single_line_mode: false` permite várias linhas na edição.
+- O foco é garantido com `grab_key_focus()` no próximo ciclo da main loop.
+- O botão `✎` evita depender de duplo clique no texto.
 - Duplo clique é detectado por tempo, sem API de clique do Clutter.
 - Markdown é convertido para Pango markup sem HTML.
+- Quebra de linha usa `line_wrap` com `ellipsize: NONE`.
 - `config.json` e `notas.json` usam `Gio.FileMonitor`.
 - Recargas são agrupadas com debounce de 120 ms.
 - Gravações próprias são ignoradas por 800 ms.
@@ -212,15 +221,15 @@ Sem erros `JS ERROR` relacionados à lousa.
 
 - Markdown é um subconjunto simples.
 - Não há toolbar de formatação; os marcadores são digitados.
-- Não há redimensionamento de notas pela lousa.
+- O redimensionamento é só pelo canto inferior direito.
 - Não há múltiplos monitores.
 - A posição da lousa é em pixels absolutos.
 - Não há exportação.
 
 ## Próximas fases
 
-1. Redimensionamento de notas.
-2. Toolbar de formatação opcional.
+1. Toolbar de formatação opcional.
+2. Redimensionamento por todas as bordas.
 3. Suporte a múltiplos monitores.
 4. Exportação e atalhos globais.
 
