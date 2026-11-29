@@ -3,3 +3,14 @@
   border-radius: 0;
   padding: 0;
 }
+
+.nota-caixa {
+  background-color: rgba(255, 255, 255, 0.45);
+  border-radius: 6px;
+  padding: 8px;
+}
+
+.nota-texto {
+  color: #1b1b1b;
+  font-size: 11pt;
+}

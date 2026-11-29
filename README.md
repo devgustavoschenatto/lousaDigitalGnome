@@ -3,8 +3,8 @@
 Protótipo de uma lousa digital persistente para o desktop GNOME.  
 Nesta fase, o foco é validar integração, aparência e controles básicos.
 
-**Estado atual:** protótipo visual funcional.  
-**Extensão:** `lousa-digital@local`, versão 2.
+**Estado atual:** lousa visual pronta, com notas Markdown.  
+**Extensão:** `lousa-digital@local`, versão 3.
 
 ## Sistema alvo
 
@@ -28,6 +28,9 @@ Nesta fase, o foco é validar integração, aparência e controles básicos.
 - Permite arrastar para reposicionar.
 - Permite fixar a posição.
 - Restaura a lousa ao canto superior direito.
+- Mostra várias notas soltas, posicionadas livremente.
+- Renderiza Markdown simples: títulos, listas, negrito, itálico e código.
+- Recarrega as notas automaticamente ao salvar o arquivo.
 - Salva cor, tamanho, posição e estado em JSON.
 
 A configuração fica em:
@@ -51,10 +54,47 @@ Exemplo:
 
 `x` e `y` nulos significam canto superior direito.
 
+### Notas
+
+As notas ficam em um único arquivo JSON:
+
+```text
+~/.config/lousa-digital/notas.json
+```
+
+Um único arquivo evita múltiplos `FileMonitor` e leituras espalhadas.  
+A extensão usa leitura assíncrona e recarrega com debounce de 120 ms.
+
+Exemplo:
+
+```json
+{
+  "notas": [
+    {
+      "id": "tarefas",
+      "x": 16,
+      "y": 16,
+      "largura": 300,
+      "altura": 140,
+      "markdown": "## Tarefas\n- Editar `notas.json`\n- Usar **negrito**"
+    }
+  ]
+}
+```
+
+Veja `docs/notas.exemplo.json` para um exemplo com duas notas.
+
+- `x` e `y` são relativos ao canto superior da lousa.
+- `largura` e `altura` são em pixels.
+- `markdown` aceita `#`, `##`, `###`, `-`, `**`, `*` e `` ` ``.
+- O arquivo é criado na primeira execução, se não existir.
+- Limites: 40 notas e 20.000 caracteres por nota.
+
 ## Menu do applet
 
 Clique em `Lousa` no painel.
 
+- `Editar notas`: abre `notas.json` no app padrão.
 - `Amarelo`, `Verde`, `Azul`, `Rosa`: cores rápidas.
 - `Escolher cor...`: abre o seletor GTK.
 - `Pequeno`, `Médio`, `Grande`: tamanhos predefinidos.
@@ -83,7 +123,8 @@ tools/
 docs/
 ├── localizacao-lousa.svg
 ├── lousa-clean.png
-└── lousa-applet.png
+├── lousa-applet.png
+└── notas.exemplo.json
 ```
 
 ## Instalação
@@ -133,27 +174,32 @@ Sem erros `JS ERROR` relacionados à lousa.
 
 ## Decisões técnicas
 
-- A lousa é um ator `St.Bin` do GNOME Shell.
+- A lousa é um ator `St.Widget` com `Clutter.FixedLayout`.
 - Fica em `global.window_group`, índice 1.
 - Assim fica acima do papel de parede e abaixo das janelas.
-- A extensão observa `config.json` com `Gio.FileMonitor`.
+- Cada nota é um `St.Bin` filho, posicionado em relação à lousa.
+- Markdown é convertido para Pango markup sem HTML.
+- `config.json` e `notas.json` usam `Gio.FileMonitor`.
+- Recargas são agrupadas com debounce de 120 ms.
+- Gravações próprias são ignoradas por 800 ms.
 - O seletor de cor roda em processo separado.
 - A extensão usa chamadas assíncronas para arquivos.
-- `disable()` limpa sinais, monitor, ator e applet.
+- `disable()` limpa sinais, monitores, temporizadores, ator e applet.
 
 ## Limitações atuais
 
-- Não há editor de texto.
-- Não há notas persistidas ainda.
+- A edição é feita diretamente no JSON.
+- Não há editor GTK4 ainda.
 - Não há múltiplos monitores.
-- A posição é em pixels absolutos.
+- A posição da lousa é em pixels absolutos.
+- Markdown é um subconjunto simples.
 - Não há atalhos próprios.
-- Não há integração com arquivos Markdown/JSON.
+- Não há arraste individual de cada nota.
 
 ## Próximas fases
 
-1. Editor GTK4/Libadwaita para conteúdo da lousa.
-2. Persistência de notas.
+1. Editor GTK4/Libadwaita para as notas.
+2. Arraste e redimensionamento de notas individuais.
 3. Suporte a múltiplos monitores.
 4. Atalhos e exportação.
 

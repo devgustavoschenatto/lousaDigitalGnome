@@ -2,6 +2,7 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -31,6 +32,77 @@ const PADRAO = {
     fixo: false,
 };
 
+const MAX_NOTAS = 40;
+const MAX_TEXTO_NOTA = 20000;
+
+const NOTAS_PADRAO = {
+    notas: [
+        {
+            id: 'bem-vindo',
+            x: 16,
+            y: 16,
+            largura: 260,
+            altura: 170,
+            markdown: '# Lousa Digital\n' +
+                      '- Edite `~/.config/lousa-digital/notas.json`\n' +
+                      '- Use **Markdown** simples\n\n' +
+                      'A lousa recarrega sozinha.',
+        },
+    ],
+};
+
+function escaparMarkup(texto) {
+    return texto
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+}
+
+function markdownInline(texto) {
+    let markup = escaparMarkup(texto);
+    markup = markup.replace(/`([^`]+)`/g,
+        '<span font_family="monospace" background="#e6e6e6">$1</span>');
+    markup = markup.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+    markup = markup.replace(/\*([^*]+)\*/g, '<i>$1</i>');
+    return markup;
+}
+
+function markdownParaMarkup(texto) {
+    const linhas = String(texto ?? '').replace(/\r\n?/g, '\n').split('\n');
+    const partes = [];
+
+    for (const linha of linhas) {
+        const bruta = linha.trimEnd();
+
+        if (bruta.trim() === '') {
+            partes.push('\n');
+            continue;
+        }
+
+        const titulo = /^(#{1,3})\s+(.+)$/.exec(bruta);
+        if (titulo) {
+            const conteudo = markdownInline(titulo[2]);
+            if (titulo[1].length === 1)
+                partes.push(`<b><big>${conteudo}</big></b>\n`);
+            else if (titulo[1].length === 2)
+                partes.push(`<b>${conteudo}</b>\n`);
+            else
+                partes.push(`<i>${conteudo}</i>\n`);
+            continue;
+        }
+
+        const item = /^\s*[-*+]\s+(.+)$/.exec(bruta);
+        if (item) {
+            partes.push(`• ${markdownInline(item[1])}\n`);
+            continue;
+        }
+
+        partes.push(`${markdownInline(bruta)}\n`);
+    }
+
+    return partes.join('');
+}
+
 const LousaIndicator = GObject.registerClass(
 class LousaIndicator extends PanelMenu.Button {
     _init(extension) {
@@ -48,6 +120,11 @@ class LousaIndicator extends PanelMenu.Button {
     }
 
     _montarMenu() {
+        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Notas'));
+        const editarNotas = new PopupMenu.PopupMenuItem('Editar notas');
+        editarNotas.connect('activate', () => this._extension.abrirNotas());
+        this.menu.addMenuItem(editarNotas);
+
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Cor'));
         for (const cor of CORES) {
             const item = new PopupMenu.PopupMenuItem(cor.nome);
@@ -111,16 +188,29 @@ export default class LousaDigitalExtension extends Extension {
         this._recarregarId = null;
         this._ignorarMonitor = false;
         this._ignorarId = null;
+        this._notesMonitor = null;
+        this._recarregarNotasId = null;
+        this._ignorarNotasMonitor = false;
+        this._ignorarNotasId = null;
+        this._notas = {notas: []};
+        this._notasAtores = [];
         this._configFile = Gio.File.new_for_path(GLib.build_filenamev([
             GLib.get_user_config_dir(),
             'lousa-digital',
             'config.json',
         ]));
+        this._notesFile = Gio.File.new_for_path(GLib.build_filenamev([
+            GLib.get_user_config_dir(),
+            'lousa-digital',
+            'notas.json',
+        ]));
 
         this._observarConfig();
+        this._observarNotas();
         this._criarAtor();
         this._criarApplet();
         this._carregarConfig();
+        this._carregarNotas();
     }
 
     disable() {
@@ -137,9 +227,25 @@ export default class LousaDigitalExtension extends Extension {
             this._ignorarId = null;
         }
 
+        if (this._recarregarNotasId !== null &&
+            this._recarregarNotasId !== undefined) {
+            GLib.source_remove(this._recarregarNotasId);
+            this._recarregarNotasId = null;
+        }
+
+        if (this._ignorarNotasId !== null && this._ignorarNotasId !== undefined) {
+            GLib.source_remove(this._ignorarNotasId);
+            this._ignorarNotasId = null;
+        }
+
         if (this._configMonitor !== null && this._configMonitor !== undefined) {
             this._configMonitor.cancel();
             this._configMonitor = null;
+        }
+
+        if (this._notesMonitor !== null && this._notesMonitor !== undefined) {
+            this._notesMonitor.cancel();
+            this._notesMonitor = null;
         }
 
         if (this._restackedId !== null && this._restackedId !== undefined) {
@@ -167,18 +273,23 @@ export default class LousaDigitalExtension extends Extension {
             this._ator = null;
         }
 
+        this._notasAtores = [];
+        this._notas = null;
         this._state = null;
         this._configFile = null;
+        this._notesFile = null;
     }
 
     _criarAtor() {
-        this._ator = new St.Bin({
+        this._ator = new St.Widget({
             style_class: 'lousa-nota',
+            layout_manager: new Clutter.FixedLayout(),
             reactive: true,
             can_focus: false,
             x_expand: false,
             y_expand: false,
         });
+        this._ator.set_clip_to_allocation(true);
 
         this._grupo = global.window_group;
         this._grupo.add_child(this._ator);
@@ -247,6 +358,188 @@ export default class LousaDigitalExtension extends Extension {
         } catch (error) {
             logError(error, 'Lousa Digital: falha ao abrir seletor de cor');
         }
+    }
+
+    _observarNotas() {
+        this._notesMonitor = this._notesFile.monitor(
+            Gio.FileMonitorFlags.NONE, null);
+        this._notesMonitor.connect('changed',
+            (_monitor, _file, _other, event) => {
+                if (this._destruido || this._ignorarNotasMonitor)
+                    return;
+                if (event === Gio.FileMonitorEvent.CHANGES_DONE_HINT ||
+                    event === Gio.FileMonitorEvent.CHANGED)
+                    this._agendarRecargaNotas();
+            });
+    }
+
+    _agendarRecargaNotas() {
+        if (this._recarregarNotasId !== null &&
+            this._recarregarNotasId !== undefined)
+            GLib.source_remove(this._recarregarNotasId);
+
+        this._recarregarNotasId = GLib.timeout_add(
+            GLib.PRIORITY_DEFAULT, 120, () => {
+                this._recarregarNotasId = null;
+                this._carregarNotas();
+                return GLib.SOURCE_REMOVE;
+            });
+    }
+
+    _ignorarGravacaoNotas() {
+        this._ignorarNotasMonitor = true;
+        if (this._ignorarNotasId !== null && this._ignorarNotasId !== undefined)
+            GLib.source_remove(this._ignorarNotasId);
+
+        this._ignorarNotasId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 800, () => {
+            this._ignorarNotasId = null;
+            this._ignorarNotasMonitor = false;
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    abrirNotas() {
+        try {
+            Gio.AppInfo.launch_default_for_uri(this._notesFile.get_uri(), null);
+        } catch (error) {
+            logError(error, 'Lousa Digital: falha ao abrir notas');
+        }
+    }
+
+    _carregarNotas() {
+        this._notesFile.load_contents_async(null, (file, result) => {
+            if (this._destruido)
+                return;
+
+            try {
+                const [, contents] = file.load_contents_finish(result);
+                const dados = JSON.parse(new TextDecoder().decode(contents));
+                this._aplicarNotas(dados);
+            } catch (error) {
+                if (error.code === Gio.IOErrorEnum.NOT_FOUND) {
+                    this._aplicarNotas(NOTAS_PADRAO, true);
+                } else {
+                    logError(error, 'Lousa Digital: falha ao ler notas');
+                    this._aplicarNotas(NOTAS_PADRAO);
+                }
+            }
+        });
+    }
+
+    _normalizarNotas(dados) {
+        const brutos = Array.isArray(dados?.notas)
+            ? dados.notas.slice(0, MAX_NOTAS)
+            : null;
+
+        if (brutos === null || brutos.length === 0)
+            return {notas: NOTAS_PADRAO.notas.map(nota => ({...nota}))};
+
+        const notas = [];
+        for (const [indice, bruto] of brutos.entries()) {
+            if (bruto === null || typeof bruto !== 'object')
+                continue;
+
+            notas.push({
+                id: typeof bruto.id === 'string'
+                    ? bruto.id.slice(0, 80)
+                    : `nota-${indice + 1}`,
+                x: this._limitar(Number(bruto.x ?? 16), 0, 3840, 16),
+                y: this._limitar(Number(bruto.y ?? 16), 0, 2160, 16),
+                largura: this._limitar(Number(bruto.largura ?? 260), 80, 3840, 260),
+                altura: this._limitar(Number(bruto.altura ?? 150), 40, 2160, 150),
+                markdown: typeof bruto.markdown === 'string'
+                    ? bruto.markdown.slice(0, MAX_TEXTO_NOTA)
+                    : '',
+            });
+        }
+
+        return notas.length > 0
+            ? {notas}
+            : {notas: NOTAS_PADRAO.notas.map(nota => ({...nota}))};
+    }
+
+    _aplicarNotas(dados, salvar = false) {
+        this._notas = this._normalizarNotas(dados);
+        this._renderizarNotas();
+        if (salvar)
+            this._salvarNotas();
+    }
+
+    _renderizarNotas() {
+        if (this._ator === null || this._ator === undefined)
+            return;
+
+        for (const ator of this._notasAtores)
+            ator.destroy();
+        this._notasAtores = [];
+
+        for (const nota of this._notas.notas) {
+            const rotulo = new St.Label({
+                style_class: 'nota-texto',
+                text: '',
+                x_expand: true,
+                y_expand: true,
+            });
+            rotulo.clutter_text.line_wrap = true;
+            rotulo.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+
+            try {
+                rotulo.clutter_text.set_markup(markdownParaMarkup(nota.markdown));
+            } catch (error) {
+                rotulo.clutter_text.set_text(nota.markdown);
+            }
+
+            const caixa = new St.Bin({
+                style_class: 'nota-caixa',
+                child: rotulo,
+            });
+            caixa.set_size(nota.largura, nota.altura);
+            caixa.set_position(nota.x, nota.y);
+
+            this._ator.add_child(caixa);
+            this._notasAtores.push(caixa);
+        }
+    }
+
+    _salvarNotas() {
+        this._ignorarGravacaoNotas();
+
+        const conteudo = new TextEncoder().encode(
+            `${JSON.stringify(this._notas, null, 2)}\n`);
+
+        const salvar = () => {
+            this._notesFile.replace_contents_async(
+                conteudo,
+                null,
+                false,
+                Gio.FileCreateFlags.NONE,
+                null,
+                (file, result) => {
+                    if (this._destruido)
+                        return;
+                    try {
+                        file.replace_contents_finish(result);
+                    } catch (error) {
+                        logError(error, 'Lousa Digital: falha ao salvar notas');
+                    }
+                }
+            );
+        };
+
+        const diretorio = this._notesFile.get_parent();
+        diretorio.make_directory_async(GLib.PRIORITY_DEFAULT, null, (_dir, result) => {
+            if (this._destruido)
+                return;
+            try {
+                diretorio.make_directory_finish(result);
+            } catch (error) {
+                if (error.code !== Gio.IOErrorEnum.EXISTS) {
+                    logError(error, 'Lousa Digital: falha ao criar diretório das notas');
+                    return;
+                }
+            }
+            salvar();
+        });
     }
 
     _carregarConfig() {

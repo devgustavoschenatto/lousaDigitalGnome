@@ -1,7 +1,7 @@
 {
   "uuid": "lousa-digital@local",
   "name": "Lousa Digital",
-  "description": "Lousa limpa no fundo, applet, tamanho e seletor de cor.",
-  "version": 2,
+  "description": "Lousa no fundo, notas Markdown, applet e ajustes visuais.",
+  "version": 3,
   "shell-version": ["48"]
 }

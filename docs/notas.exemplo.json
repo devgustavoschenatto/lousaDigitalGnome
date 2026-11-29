@@ -1,0 +1,20 @@
+{
+  "notas": [
+    {
+      "id": "titulo",
+      "x": 16,
+      "y": 16,
+      "largura": 300,
+      "altura": 90,
+      "markdown": "# Lousa Digital\nNotas soltas em Markdown."
+    },
+    {
+      "id": "tarefas",
+      "x": 16,
+      "y": 120,
+      "largura": 300,
+      "altura": 140,
+      "markdown": "## Tarefas\n- Editar `notas.json`\n- Usar **negrito** e *itálico*\n- A lousa recarrega sozinha"
+    }
+  ]
+}
