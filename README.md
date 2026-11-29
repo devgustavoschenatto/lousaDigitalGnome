@@ -1,6 +1,6 @@
 # Lousa Digital
 
-Protótipo de uma lousa digital persistente para o desktop GNOME.  
+Protótipo de uma lousa digital persistente para o desktop GNOME, parecido com sticky notes, ou demais apps com funcionalidades parecidas.
 Nesta fase, o foco é validar integração, aparência e controles básicos.
 
 **Estado atual:** notas editáveis e redimensionáveis, com modo transparente.  
